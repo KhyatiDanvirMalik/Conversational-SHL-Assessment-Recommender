@@ -1,4 +1,4 @@
-# Python
+
 __pycache__/
 *.py[cod]
 *$py.class
@@ -8,20 +8,17 @@ venv/
 .venv/
 env/
 ENV/
-
-# Env files
 .env
 .env.local
 
-# Build / index artifacts (regenerate via scripts/build_index.py)
+# Build / index artifacts 
 app/data/embeddings/*
 !app/data/embeddings/.gitkeep
 
-# Raw scrape dumps are ok to keep small, but ignore huge caches
 *.faiss
 *.index
 
-# Eval outputs
+# outputs
 eval/results/*
 !eval/results/.gitkeep
 

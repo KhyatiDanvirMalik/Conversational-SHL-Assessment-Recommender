@@ -1,7 +1,5 @@
 """
-Unit tests for the four required conversational behaviors: clarify,
-recommend, refine, compare. Uses fake_catalog_index + fake_llm fixtures
-so no real network/LLM calls happen.
+Unit tests for the four required conversational behaviors: clarify, recommend, refine, compare. Uses fake_catalog_index + fake_llm fixtures so no real network/LLM calls happen.
 """
 from __future__ import annotations
 

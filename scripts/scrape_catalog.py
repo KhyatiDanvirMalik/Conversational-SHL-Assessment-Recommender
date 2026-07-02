@@ -1,7 +1,7 @@
 """
-Normalizes the SHL product catalog into app/data/catalog_raw.json
-(untouched dump) and app/data/catalog.json (cleaned, canonical -- the
-single source of truth for URLs used throughout the app).
+Normalizes the SHL product catalog into app/data/catalog_raw.json and 
+app/data/catalog.json (cleaned, canonical -- thesingle source of 
+truth for URLs used throughout the app).
 
 NOTE ON SOURCE DATA: this script originally tried to pull the catalog
 from a live "mirror" URL. That URL did not resolve -- it was never a

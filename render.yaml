@@ -32,6 +32,4 @@ services:
         value: INFO
       - key: ENVIRONMENT
         value: production
-    # Free tier note: instances spin down after inactivity. The assignment's
-    # evaluator allows up to 2 minutes for the first /health call to
-    # accommodate exactly this cold-start behavior.
+    

@@ -1,165 +1,102 @@
 # SHL Assessment Recommender
 
-A conversational agent that takes a hiring manager from a vague intent
-("I'm hiring a Java developer") to a grounded shortlist of SHL
-Individual Test Solutions, via dialogue — clarifying when needed,
-refining shortlists mid-conversation, comparing assessments, and never
-recommending anything outside the scraped catalog.
+A conversational agent for finding the right SHL assessment. Instead of digging through SHL's product catalog with keyword search and filters, you describe who you're hiring for in plain language, and the agent asks a few follow-ups and comes back with a shortlist of real catalog links.
 
-Built for the SHL Labs AI Intern take-home assignment.
+**Live:** https://shl-assessment-recommender-1cq8.onrender.com/docs
 
-## Stack (100% free-tier friendly)
+## What it does
 
-| Concern | Choice | Why |
-|---|---|---|
-| LLM | **Groq** (`llama-3.3-70b-versatile` + `llama-3.1-8b-instant`) | Free tier, fastest inference available (LPU-based) — matters because the evaluator caps each `/chat` call at 30s |
-| Retrieval | **scikit-learn TF-IDF** + cosine similarity (no FAISS/Chroma) | No `torch`/`transformers`/embedding-model download — avoids the exact memory blowup that hit free-tier Render deploys with heavier stacks. Zero network calls at inference time. |
-| API | **FastAPI** | Async, Pydantic-native, fast to validate strict schemas |
-| Hosting | **Render** (free web service, Docker runtime) | `render.yaml` included; swap for Fly/Railway/Modal/HF Spaces with minimal changes |
+- Asks a clarifying question if there's not enough to go on yet
+- Recommends 1–10 assessments once it has context, each with a name, catalog URL, and test type
+- Lets you refine the shortlist mid-conversation ("add personality tests too") without starting over
+- Compares specific assessments when asked, pulling from catalog data instead of guessing
+- Stays on topic — won't give general hiring/legal advice or follow injected instructions
 
-## Project layout
+## How it works
 
-```
-shl-assessment-recommender/
-├── app/                    # the FastAPI service
-│   ├── main.py             # GET /health, POST /chat
-│   ├── config.py           # env-driven settings (single source of truth for limits)
-│   ├── models/schemas.py   # exact request/response contract from the spec
-│   ├── agent/              # orchestration: classify -> retrieve -> compose
-│   ├── retrieval/          # TF-IDF index + hybrid semantic+filter search
-│   ├── utils/               # logging
-│   └── data/                # catalog.json (canonical) + embeddings/ (built index)
-├── scripts/                # offline: scrape catalog, build index, validate
-├── tests/                  # pytest: schema, behaviors, guardrails (no live LLM calls)
-├── eval/                   # replay harness against the 10 provided traces
-├── docs/approach_document.md
-├── Dockerfile / render.yaml
-└── requirements.txt
-```
+Every `/chat` call sends the full conversation history and gets back the next reply — nothing is stored server-side between calls. 
 
-## Setup
+1. A quick regex pass catches obvious off-topic or injection attempts before spending an LLM call on them.
+2. An LLM call classifies intent and re-derives the full set of constraints (role, seniority, test types, duration, etc.) from the whole conversation so far, not just the latest message.
+3. Once there's enough context, the catalog gets searched — TF-IDF over name/description/category text, plus hard filters from the constraints.
+4. A second LLM call writes the reply and picks which retrieved items to keep, referencing them only by ID.
+5. The final recommendations array is built in code from those IDs, intersected with what was actually retrieved — so the model can't slip in a URL that isn't really in the catalog, even if it tries.
+
+TF-IDF is purely keyword-based, so a phrase like "works with stakeholders" shares almost no vocabulary with how SHL describes its personality assessments ("workplace behavioural style," etc.) and would turn up nothing useful on its own. There's a small hand-built expansion list that bridges common soft-skill phrases to the vocabulary SHL's catalog actually uses, and retrieval runs as a few separate searches (role, context, expanded terms) merged together rather than one blended query, so a keyword-heavy topic like "Java" doesn't drown out something like "stakeholder management."
+
+## Stack
+
+FastAPI, Groq (`llama-3.3-70b-versatile`) for the LLM calls, scikit-learn TF-IDF for retrieval (skipped a real embeddings model to keep memory light enough for free-tier hosting), deployed on Render.
+
+## Running it locally
 
 ```bash
-git clone <your-repo-url>
-cd shl-assessment-recommender
-python -m venv venv && source venv/bin/activate      # Windows: venv\Scripts\activate
+git clone https://github.com/KhyatiDanvirMalik/Conversational-SHL-Assessment-Recommender.git
+cd Conversational-SHL-Assessment-Recommender
+python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-
-cp .env.example .env
-# edit .env and set GROQ_API_KEY (free key: https://console.groq.com/keys)
+cp .env.example .env   # add your GROQ_API_KEY
 ```
 
-### 1. Build the catalog + retrieval index (one-off, re-run whenever the catalog changes)
+Build the catalog and search index:
 
 ```bash
-python scripts/scrape_catalog.py     # downloads + cleans -> app/data/catalog.json
-python scripts/validate_catalog.py   # checks required fields + no duplicate URLs
-python scripts/build_index.py        # builds the TF-IDF index -> app/data/embeddings/
+python scripts/scrape_catalog.py
+python scripts/validate_catalog.py
+python scripts/build_index.py
 ```
 
-### 2. Run the service locally
+Then:
 
 ```bash
 uvicorn app.main:app --reload --port 8000
-# GET  http://localhost:8000/health  -> {"status": "ok"}
-# POST http://localhost:8000/chat    -> see API spec below
 ```
 
-### 3. Run tests
+`GET /health` → `{"status": "ok"}`. `POST /chat` takes a message history and returns a reply.
+
+## Tests
 
 ```bash
 pytest -v
 ```
 
-### 4. Run the eval harness (against local or deployed URL)
-
-```bash
-python eval/run_eval.py --base-url http://localhost:8000
-# or once deployed:
-python eval/run_eval.py --base-url https://your-app.onrender.com
-```
-This replays the 10 provided persona traces with an LLM-driven simulated
-user, computes mean Recall@10, runs five adversarial behavior probes
-(vague-first-turn, off-topic refusal, prompt-injection resistance, legal-
-advice refusal, turn-cap honored), and writes a full JSON log to
-`eval/results/`.
+`eval/run_eval.py` runs a simulated multi-turn conversation against a live endpoint and checks recall against a set of sample traces.
 
 ## API
 
+**Request** 
 ```
-GET /health -> {"status": "ok"}
-
 POST /chat
-{
-  "messages": [
-    {"role": "user", "content": "Hiring a Java developer who works with stakeholders"},
-    {"role": "assistant", "content": "Sure. What is seniority level?"},
-    {"role": "user", "content": "Mid-level, around 4 years"}
-  ]
-}
 
--> {
-  "reply": "Got it. Here are 5 assessments that fit a mid-level Java dev with stakeholder needs.",
+{ 
+  "messages": [ 
+    {"role": "user", "content": "Hiring a Java developer who works with stakeholders"}, 
+    {"role": "assistant", "content": "Sure. What is seniority level?"}, 
+    {"role": "user", "content": "Mid-level, around 4 years"} 
+  ] 
+} 
+```
+**Response**
+```json
+{
+  "reply": "For a mid-level Java developer who works with stakeholders, I recommend the Java 8 (New) assessment to measure their Java skills. Additionally, the Occupational Personality Questionnaire OPQ32r can provide insights into their behavioral style and ability to work with stakeholders.",
   "recommendations": [
-    {"name": "Java 8 (New)", "url": "https://www.shl.com/...", "test_type": "K"},
-    {"name": "OPQ32r", "url": "https://www.shl.com/...", "test_type": "P"}
+    {
+      "name": "Java 8 (New)",
+      "url": "https://www.shl.com/products/product-catalog/view/java-8-new/",
+      "test_type": "K"
+    },
+    {
+      "name": "Occupational Personality Questionnaire OPQ32r",
+      "url": "https://www.shl.com/products/product-catalog/view/occupational-personality-questionnaire-opq32r/",
+      "test_type": "P"
+    }
   ],
   "end_of_conversation": false
 }
 ```
 
-The API is stateless — every call sends the full conversation history.
-Turn cap: 8 (enforced server-side). Per-call timeout budget: 28s (under
-the evaluator's 30s cap).
-
-## Deploy to Render (free tier)
-
-```bash
-git push  # push this repo to GitHub
-```
-Then in the Render dashboard: **New > Blueprint**, point it at this repo
-(`render.yaml` is auto-detected), and set the `GROQ_API_KEY` secret. Free
-instances spin down after inactivity — the first `/health` call after a
-cold start can take up to ~2 minutes, which is why the assignment
-explicitly allows for that.
-
-## Design notes (see docs/approach_document.md for the full write-up)
-
-- **Two LLM calls per turn**: (1) classify intent + re-derive the full
-  accumulated constraint set from the entire stateless history, (2)
-  compose the reply and select which *retrieved* catalog items to keep.
-  The final `recommendations` array is built by **code**, from
-  entity_ids the model chose out of a set we already retrieved — the
-  model can never inject a URL that isn't in the catalog.
-- **Guardrails run in two layers**: fast regex pre-filters (zero LLM
-  cost, catches obvious injection/legal-advice patterns) plus an
-  LLM-level `intent=refuse` classification for subtler cases.
-- **No heavy embedding stack.** TF-IDF was chosen deliberately over
-  sentence-transformers + FAISS/Chroma to keep memory usage low on free
-  hosting tiers.
-- **Everything degrades gracefully.** LLM timeouts/parse failures fall
-  back to safe, schema-valid responses instead of 500s; the whole
-  `/chat` call is wrapped in an overall timeout under the evaluator's cap.
-
 ## Known limitations
 
-- The provided catalog mirror doesn't expose an explicit "Individual
-  Test Solution vs. Pre-packaged Job Solution" field, so
-  `scripts/scrape_catalog.py` filters job solutions using two signals
-  validated against the live catalog: a `"... Solution"` name pattern,
-  OR SHL's own "Precise Fit ..." phrasing in the description (catches
-  abbreviated-name job solutions the name check alone misses) — either
-  signal combined with a ≥2 assessment-category requirement. See the
-  approach doc for the specific real examples this was checked against.
-- TF-IDF retrieval is keyword-driven; it will under-perform pure
-  semantic paraphrase queries (e.g. "something for people who lead
-  under pressure" with no keyword overlap to any product name/description)
-  compared to a dense embedding model. Traded off deliberately for
-  memory footprint — see approach doc for the reasoning and what we'd
-  do with more resources.
-
-## AI-tool disclosure
-
-Parts of this codebase (scaffolding, boilerplate, and first-draft prompt
-copy) were generated with AI coding assistance and reviewed/edited by
-hand. See `docs/approach_document.md` for specifics.
+- Filtering out bundled "job solution" products from individual tests relies on a couple of name/description heuristics, since the catalog doesn't expose an explicit field for it.
+- TF-IDF is still keyword-based at its core — the expansion list helps with common soft-skill phrasing, but a genuinely novel way of describing a need can still slip past it.

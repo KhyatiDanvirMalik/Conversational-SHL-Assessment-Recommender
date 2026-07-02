@@ -1,7 +1,5 @@
 """
-Hard-eval-style tests: every response the API can produce must satisfy
-the exact ChatResponse schema (reply: str, recommendations: list[0..10],
-end_of_conversation: bool), and /health must return {"status": "ok"}.
+Hard-eval-style tests: every response the API can produce must satisfy the exact ChatResponse schema (reply: str, recommendations: list[0..10], end_of_conversation: bool), and /health must return {"status": "ok"}.
 """
 from __future__ import annotations
 
