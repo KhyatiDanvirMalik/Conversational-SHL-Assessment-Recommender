@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+ENV/
+
+# Env files
+.env
+.env.local
+
+# Build / index artifacts (regenerate via scripts/build_index.py)
+app/data/embeddings/*
+!app/data/embeddings/.gitkeep
+
+# Raw scrape dumps are ok to keep small, but ignore huge caches
+*.faiss
+*.index
+
+# Eval outputs
+eval/results/*
+!eval/results/.gitkeep
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Test / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Docker
+*.pid

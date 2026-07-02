@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: shl-assessment-recommender
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false            # set manually in the Render dashboard (secret)
+      - key: GROQ_MODEL
+        value: llama-3.3-70b-versatile
+      - key: GROQ_MODEL_FAST
+        value: llama-3.1-8b-instant
+      - key: CATALOG_PATH
+        value: app/data/catalog.json
+      - key: INDEX_DIR
+        value: app/data/embeddings
+      - key: EMBEDDING_MODEL
+        value: tfidf
+      - key: MAX_TURNS
+        value: "8"
+      - key: LLM_TIMEOUT_SECONDS
+        value: "20"
+      - key: REQUEST_TIMEOUT_SECONDS
+        value: "28"
+      - key: MAX_RECOMMENDATIONS
+        value: "10"
+      - key: MIN_RECOMMENDATIONS
+        value: "1"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: ENVIRONMENT
+        value: production
+    # Free tier note: instances spin down after inactivity. The assignment's
+    # evaluator allows up to 2 minutes for the first /health call to
+    # accommodate exactly this cold-start behavior.
